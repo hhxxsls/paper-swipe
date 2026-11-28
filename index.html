@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PaperSwipe</title>
+<meta name="description" content="Swipe through research papers like short videos.">
+<meta name="theme-color" content="#F3F5F7">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- Interests -->
+  <main id="view-interests" class="view" hidden>
+    <div class="page">
+      <p class="brand">PaperSwipe</p>
+      <h1 data-i18n="int.title"></h1>
+      <p class="lede" data-i18n="int.lede"></p>
+      <div id="tags" class="tags" role="group"></div>
+      <label class="field">
+        <span data-i18n="int.free"></span>
+        <textarea id="interest-text" rows="3" data-i18n-ph="int.freePh"></textarea>
+      </label>
+      <p id="int-error" class="error" hidden></p>
+      <button id="int-go" class="btn primary" type="button" data-i18n="int.go"></button>
+    </div>
+  </main>
+
+  <!-- Feed -->
+  <main id="view-feed" class="view" hidden>
+    <header class="topbar">
+      <span class="brand">PaperSwipe</span>
+      <button id="edit-interests" class="chip" type="button"></button>
+    </header>
+    <div id="banner" class="banner" hidden></div>
+    <div id="feed" class="feed" tabindex="0"></div>
+    <div id="feed-status" class="feed-status" hidden></div>
+  </main>
+
+  <!-- Library -->
+  <main id="view-library" class="view" hidden>
+    <div class="page">
+      <h1 data-i18n="lib.title"></h1>
+      <div class="seg" role="tablist">
+        <button id="seg-saved" type="button" role="tab" data-i18n="lib.saved"></button>
+        <button id="seg-liked" type="button" role="tab" data-i18n="lib.liked"></button>
+      </div>
+      <ul id="lib-list" class="lib-list"></ul>
+      <button id="lib-export" class="btn" type="button" data-i18n="lib.export" hidden></button>
+    </div>
+  </main>
+
+  <!-- Settings -->
+  <main id="view-settings" class="view" hidden>
+    <div class="page">
+      <h1 data-i18n="set.title"></h1>
+
+      <section class="group">
+        <h2 data-i18n="set.ai"></h2>
+        <p class="hint" data-i18n="set.aiHint"></p>
+        <label class="field"><span data-i18n="set.provider"></span>
+          <select id="set-provider"></select></label>
+        <label class="field"><span data-i18n="set.key"></span>
+          <input id="set-key" type="password" autocomplete="off" spellcheck="false" data-i18n-ph="set.keyPh"></label>
+        <label class="field"><span data-i18n="set.model"></span>
+          <input id="set-model" type="text" autocomplete="off" spellcheck="false"></label>
+        <label class="field" id="row-base"><span data-i18n="set.base"></span>
+          <input id="set-base" type="url" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1"></label>
+        <button id="set-test" class="btn" type="button" data-i18n="set.test"></button>
+        <p id="set-test-out" class="hint" role="status"></p>
+      </section>
+
+      <section class="group">
+        <h2 data-i18n="set.lang"></h2>
+        <label class="field"><span data-i18n="set.ui"></span>
+          <select id="set-ui"><option value="en">English</option><option value="zh">中文</option></select></label>
+        <label class="field"><span data-i18n="set.card"></span>
+          <select id="set-card"><option value="en">English</option><option value="zh">中文</option><option value="bi">English + 中文</option></select></label>
+      </section>
+
+      <section class="group">
+        <h2 data-i18n="set.papers"></h2>
+        <label class="check"><input id="set-preprints" type="checkbox"><span data-i18n="set.preprints"></span></label>
+        <label class="check"><input id="set-verify" type="checkbox"><span data-i18n="set.verify"></span></label>
+        <label class="field"><span data-i18n="set.oaKey"></span>
+          <input id="set-oakey" type="password" autocomplete="off" spellcheck="false"></label>
+        <p class="hint" data-i18n="set.oaHint"></p>
+        <button id="set-interests" class="btn" type="button" data-i18n="set.editInt"></button>
+      </section>
+
+      <section class="group">
+        <h2 data-i18n="set.data"></h2>
+        <p class="hint" data-i18n="set.dataHint"></p>
+        <button id="set-reset" class="btn danger" type="button" data-i18n="set.reset"></button>
+      </section>
+    </div>
+  </main>
+
+  <nav id="nav" class="nav" hidden>
+    <button type="button" data-view="feed"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M9.5 8h5M9.5 12h5M9.5 16h3"/></svg><span data-i18n="nav.feed"></span></button>
+    <button type="button" data-view="library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10a1 1 0 0 1 1 1V21l-6-4-6 4V4.5a1 1 0 0 1 1-1z"/></svg><span data-i18n="nav.library"></span></button>
+    <button type="button" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span data-i18n="nav.settings"></span></button>
+  </nav>
+</div>
+<script src="demo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

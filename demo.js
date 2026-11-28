@@ -1,0 +1,38 @@
+// Demo cards shown before a reader adds an AI key. Real papers, hand-written summaries.
+window.PS_DEMO = [
+  {
+    p: { id: 'demo-hansen', title: 'High-Resolution Global Maps of 21st-Century Forest Cover Change', venue: 'Science', date: '2013-11-15', authors: ['M. C. Hansen'], many: true, url: 'https://doi.org/10.1126/science.1244693', cites: null, oa: false, type: 'article' },
+    card: {
+      en: { tldr: 'Landsat imagery mapped the world\'s forests at 30 m and tracked what was lost and gained from 2000 to 2012.', hook: 'The whole planet\'s forests, watched one 30-metre pixel at a time', background: 'Forest change shapes climate, biodiversity and water, but global estimates were inconsistent between countries.', question: 'How much forest did the world lose and gain between 2000 and 2012, and where?', methods: 'Time-series analysis of Landsat images at 30 m resolution, processed for the entire globe.', data: 'The global Landsat archive for 2000 to 2012.', results: 'About 2.3 million km² of forest were lost and 0.8 million km² gained; tropical loss grew by roughly 2,100 km² per year.', discussion: 'Brazil\'s slowing deforestation was offset by rising losses in Indonesia, Malaysia, Paraguay, Bolivia, Zambia and Angola.' },
+      zh: { tldr: '用 Landsat 影像以 30 米分辨率绘制全球森林，追踪 2000 到 2012 年的损失与新增。', hook: '以 30 米像元为单位，盯住了整个地球的森林', background: '森林变化影响气候、生物多样性和水资源，但各国的统计口径不一致。', question: '2000 到 2012 年全球损失和新增了多少森林，分别在哪里？', methods: '对 30 米分辨率的 Landsat 时间序列影像做全球尺度分析。', data: '2000 到 2012 年的全球 Landsat 存档影像。', results: '森林损失约 230 万平方公里，新增约 80 万平方公里；热带森林损失每年增加约 2100 平方公里。', discussion: '巴西毁林放缓，但被印度尼西亚、马来西亚、巴拉圭、玻利维亚、赞比亚和安哥拉的损失增加所抵消。' }
+    }
+  },
+  {
+    p: { id: 'demo-alphafold', title: 'Highly accurate protein structure prediction with AlphaFold', venue: 'Nature', date: '2021-07-15', authors: ['J. Jumper'], many: true, url: 'https://doi.org/10.1038/s41586-021-03819-2', cites: null, oa: true, type: 'article' },
+    card: {
+      en: { tldr: 'A neural network predicts protein 3D structures from sequence with accuracy close to experiments.', hook: 'A 50-year-old biology puzzle, largely cracked by a neural network', background: 'Solving one protein structure in the lab can take months to years, so most known sequences have no structure.', question: 'Can a protein\'s 3D structure be computed accurately from its amino-acid sequence alone?', methods: 'A deep-learning model that combines multiple sequence alignments with physical and biological knowledge of protein structure.', data: 'Trained on public Protein Data Bank structures and tested blind in the CASP14 assessment.', results: 'In CASP14 it reached accuracy competitive with experiments in most cases and far ahead of other methods.', discussion: 'Accurate prediction at scale can speed up structural biology where no experimental structure exists.' },
+      zh: { tldr: '神经网络仅凭氨基酸序列预测蛋白质三维结构，精度接近实验。', hook: '困扰生物学 50 年的难题，基本被一个神经网络解决了', background: '实验解析一个蛋白质结构要花数月到数年，绝大多数已知序列没有结构。', question: '能否只凭氨基酸序列准确计算出蛋白质的三维结构？', methods: '结合多序列比对（MSA）与蛋白质结构的物理、生物学知识的深度学习模型。', data: '用公开的 Protein Data Bank 结构训练，在 CASP14 盲测中评估。', results: '在 CASP14 中多数目标的精度可与实验结果相比，远超其他方法。', discussion: '大规模的准确预测可以在没有实验结构的地方加速结构生物学研究。' }
+    }
+  },
+  {
+    p: { id: 'demo-bastin', title: 'The global tree restoration potential', venue: 'Science', date: '2019-07-05', authors: ['J.-F. Bastin'], many: true, url: 'https://doi.org/10.1126/science.aax0848', cites: null, oa: false, type: 'article' },
+    card: {
+      en: { tldr: 'Earth could support about 0.9 billion more hectares of tree cover outside cities and farmland.', hook: 'How many more trees could the planet actually hold?', background: 'Tree restoration is promoted as a climate solution, but the land really available had not been mapped globally.', question: 'Under today\'s climate, where and how much additional tree cover could exist?', methods: 'A machine-learning model of potential tree cover built from photo-interpreted plots in protected areas and environmental variables.', data: 'Tens of thousands of photo-interpreted tree-cover plots plus global climate and soil layers.', results: 'Room for 0.9 billion hectares of extra canopy, estimated to store about 205 gigatonnes of carbon when mature.', discussion: 'Climate change is expected to shrink this potential, and the carbon estimate has been debated in later commentary.' },
+      zh: { tldr: '在城市和农田之外，地球还能多容纳约 9 亿公顷的树冠覆盖。', hook: '这颗星球到底还能再种多少树？', background: '植树被当作气候解决方案来推广，但真正可用的土地此前没有全球尺度的地图。', question: '在当前气候下，哪里还能增加树木覆盖，能增加多少？', methods: '利用保护区内的目视解译样地和环境变量，建立潜在树木覆盖的机器学习模型。', data: '数万个目视解译的树木覆盖样地，加上全球气候与土壤图层。', results: '还有 9 亿公顷的树冠空间，成熟后估计可储存约 205 Gt 碳。', discussion: '气候变化预计会缩小这一潜力；其碳储量估计在后续评论中存在争议。' }
+    }
+  },
+  {
+    p: { id: 'demo-gcb', title: 'Global Carbon Budget 2023', venue: 'Earth System Science Data', date: '2023-12-05', authors: ['P. Friedlingstein'], many: true, url: 'https://doi.org/10.5194/essd-15-5301-2023', cites: null, oa: true, type: 'article' },
+    card: {
+      en: { tldr: 'The yearly ledger of global CO2: where it came from and where it went, updated through 2023.', hook: 'Where did all the CO2 go this year? The annual ledger is in', background: 'Tracking CO2 sources and sinks every year is needed to understand the carbon cycle and check climate progress.', question: 'How much CO2 did humans emit, and how was it split between atmosphere, ocean and land?', methods: 'Combines emission inventories, atmospheric measurements, ocean data products and ensembles of land and ocean models.', data: 'Energy and cement statistics, land-use bookkeeping models, atmospheric CO2 records and model ensembles.', results: 'Fossil CO2 emissions were projected to reach 36.8 billion tonnes in 2023, up 1.1% from 2022.', discussion: 'The remaining mismatch between estimated sources and sinks marks where carbon-cycle understanding is still incomplete.' },
+      zh: { tldr: '全球二氧化碳的年度账本：从哪里来、到哪里去，更新到 2023 年。', hook: '今年排放的二氧化碳都去哪了？年度账本出炉', background: '每年核算二氧化碳的源和汇，才能理解碳循环并检验气候行动的进展。', question: '人类排放了多少二氧化碳，它们如何在大气、海洋和陆地之间分配？', methods: '综合排放清单、大气观测、海洋数据产品，以及陆地和海洋模型集合。', data: '能源与水泥统计、土地利用簿记模型、大气 CO2 记录和多模型集合。', results: '预计 2023 年化石燃料 CO2 排放达 368 亿吨，比 2022 年增长 1.1%。', discussion: '估算的源与汇之间仍有不闭合的部分，说明对碳循环的认识还不完整。' }
+    }
+  },
+  {
+    p: { id: 'demo-transformer', title: 'Attention Is All You Need', venue: 'NeurIPS 2017', date: '2017-06-12', authors: ['A. Vaswani'], many: true, url: 'https://arxiv.org/abs/1706.03762', cites: null, oa: true, type: 'article' },
+    card: {
+      en: { tldr: 'A sequence model built only on attention beat the best translation systems and trained much faster.', hook: 'Drop the recurrence: attention alone turned out to be enough', background: 'The best sequence models relied on recurrent or convolutional networks, which are hard to parallelize.', question: 'Can a model based solely on attention match or beat them at translation?', methods: 'The Transformer: stacked self-attention and feed-forward layers in an encoder-decoder design.', data: 'WMT 2014 English-German and English-French translation benchmarks.', results: '28.4 BLEU on English-German and 41.8 BLEU on English-French, at a fraction of earlier training cost.', discussion: 'It also worked on English constituency parsing, suggesting the design is useful beyond translation.' },
+      zh: { tldr: '只用注意力机制构建的序列模型，翻译效果超过当时最好的系统，训练也快得多。', hook: '去掉循环结构：只靠注意力就够了', background: '当时最好的序列模型依赖循环或卷积网络，难以并行训练。', question: '只基于注意力的模型能否在翻译上达到甚至超过它们？', methods: 'Transformer：在编码器-解码器结构中堆叠自注意力（self-attention）层和前馈层。', data: 'WMT 2014 英德和英法翻译基准。', results: '英德 28.4 BLEU，英法 41.8 BLEU，训练成本只有此前最佳模型的一小部分。', discussion: '它在英语成分句法分析上同样有效，说明这一结构不限于翻译。' }
+    }
+  }
+];
