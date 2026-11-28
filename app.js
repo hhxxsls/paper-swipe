@@ -424,7 +424,7 @@ function show(view) {
   if (view === 'library') renderLibrary();
   if (view === 'settings') renderSettings();
   if (view === 'interests') renderInterests();
-  if (view === 'feed') { renderChip(); if (feedDirty) startFeed(); }
+  if (view === 'feed') { renderChip(); if (feedDirty) startFeed(); else fitSoon(); }
 }
 
 // Interests
@@ -472,6 +472,7 @@ const statusEl = $('#feed-status');
 function setStatus(html) {
   statusEl.hidden = !html; feedEl.hidden = !!html;
   statusEl.innerHTML = html || '';
+  if (!html) fitSoon();
 }
 const spinner = msg => '<div class="spinner"></div><p>' + esc(msg) + '</p>';
 function failStatus(e) {
@@ -625,19 +626,59 @@ function paintCover(root) {
     }
   });
 }
+// Fit each card to the screen: start from a scale based on the card's size, then shrink text
+// and the figure step by step until the six rows no longer overflow.
+function fitCard(el) {
+  const inner = el.querySelector('.card-inner'), six = el.querySelector('.six');
+  if (!inner || !el.clientHeight) return;
+  const h = el.clientHeight, w = el.clientWidth;
+  let s = Math.max(0.86, Math.min(1.3, Math.min(h / 640, w / 372)));
+  let fig = Math.max(64, Math.min(150, h * 0.17));
+  const apply = () => { inner.style.setProperty('--s', s.toFixed(3)); inner.style.setProperty('--fig', Math.round(fig / s) + 'px'); };
+  inner.classList.remove('no-fig');
+  apply();
+  if (!six) return;
+  const over = () => six.scrollHeight > six.clientHeight + 1;
+  six.classList.remove('scrolls');
+  let guard = 0;
+  while (over() && guard++ < 30) {
+    if (fig > 56) fig -= 16;                                  // 1. smaller figure
+    else if (s > 0.9) s -= 0.03;                              // 2. slightly smaller text
+    else if (!inner.classList.contains('no-fig')) inner.classList.add('no-fig');   // 3. drop the figure
+    else if (s > 0.86) s -= 0.02;                             // 4. smallest readable text
+    else { six.classList.add('scrolls'); break; }             // 5. let the rows scroll
+    apply();
+  }
+  // If dropping the figure left room to spare, bring back a smaller one.
+  if (inner.classList.contains('no-fig') && !six.classList.contains('scrolls')) {
+    const spare = six.clientHeight - six.scrollHeight;
+    if (spare > 64) {
+      fig = Math.min(spare - 14, 120);
+      inner.classList.remove('no-fig'); apply();
+      if (over()) { inner.classList.add('no-fig'); }
+    }
+  }
+}
+function fitAll() { feedEl.querySelectorAll('.card').forEach(fitCard); }
+let fitTimer = 0;
+const fitSoon = () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitAll, 80); };
+window.addEventListener('resize', fitSoon);
+window.addEventListener('orientationchange', fitSoon);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitSoon);
+
 function appendCard(i) {
   const el = document.createElement('section');
   el.className = 'card'; el.dataset.i = i;
   el.innerHTML = cardHTML(feed[i]);
   feedEl.appendChild(el);
-  paintCover(el); wireImage(el);
+  paintCover(el); wireImage(el); fitCard(el);
   observer.observe(el);
 }
 function refreshCard(i) {
   const el = feedEl.querySelector('.card[data-i="' + i + '"]');
   if (!el) return;
   el.innerHTML = cardHTML(feed[i]);
-  paintCover(el); wireImage(el);
+  paintCover(el); wireImage(el); fitCard(el);
 }
 function wireImage(el) {
   const img = el.querySelector('.fig img');

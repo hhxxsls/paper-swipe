@@ -32,6 +32,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 #app {
   position: relative;
   height: 100%;
+  height: 100dvh;
   max-width: 480px;
   margin: 0 auto;
   background: var(--paper);
@@ -102,14 +103,14 @@ h1 { font: 600 28px/1.15 var(--font-display); margin: 0; text-wrap: balance; }
   position: relative; height: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
   display: flex; flex-direction: column; overflow: hidden; will-change: transform;
 }
-.card-head { padding: 14px 18px 10px; display: flex; flex-direction: column; gap: 6px; }
-.tldr { margin: 0; font-size: 13px; line-height: 1.38; color: var(--accent); font-weight: 500; }
-.hook { margin: 0; font: 600 22px/1.14 var(--font-display); letter-spacing: -0.012em; color: var(--ink); text-wrap: balance; }
-.orig { margin: 0; font-size: 12px; line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.card-head { padding: calc(14px * var(--s, 1)) 18px calc(10px * var(--s, 1)); display: flex; flex-direction: column; gap: 6px; }
+.tldr { margin: 0; font-size: calc(13px * var(--s, 1)); line-height: 1.38; color: var(--accent); font-weight: 500; }
+.hook { margin: 0; font: 600 calc(22px * var(--s, 1))/1.14 var(--font-display); letter-spacing: -0.012em; color: var(--ink); text-wrap: balance; }
+.orig { margin: 0; font-size: calc(12px * var(--s, 1)); line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .zh { display: block; color: var(--muted); font-weight: 400; }
-.hook .zh { font: 500 16px/1.3 var(--font-body); margin-top: 4px; letter-spacing: 0; }
+.hook .zh { font: 500 calc(16px * var(--s, 1))/1.3 var(--font-body); margin-top: 4px; letter-spacing: 0; }
 
-.fig { margin: 0 18px; height: clamp(72px, 13vh, 120px); flex: none; border-radius: 12px; overflow: hidden; position: relative; background: var(--paper); border: 1px solid var(--line); }
+.fig { margin: 0 18px; height: calc(var(--fig, 104px) * var(--s, 1)); flex: none; border-radius: 12px; overflow: hidden; position: relative; background: var(--paper); border: 1px solid var(--line); }
 .fig img { width: 100%; height: 100%; object-fit: contain; background: #fff; display: block; }
 .cover { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: space-between; padding: 10px 12px; color: #fff; }
 .cover canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -117,13 +118,13 @@ h1 { font: 600 28px/1.15 var(--font-display); margin: 0; text-wrap: balance; }
 .cover b { position: relative; font: 600 26px/1 var(--font-display); font-variant-numeric: tabular-nums; }
 
 .six { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 10px 18px 4px; display: flex; flex-direction: column; gap: 6px; }
-.six div { font-size: 13px; line-height: 1.4; }
-.six dt { display: inline; font-size: 10px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); margin-right: 6px; }
+.six div { font-size: calc(13px * var(--s, 1)); line-height: 1.4; }
+.six dt { display: inline; font-size: calc(10px * var(--s, 1)); font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); margin-right: 6px; }
 .six dd { display: inline; margin: 0; }
 .six dd .zh { margin-top: 1px; }
 .six .key { background: var(--accent-soft); border-radius: 8px; padding: 5px 8px; margin: 0 -8px; }
 .six .key dt { color: var(--accent); }
-.abstract { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 18px; font-size: 13.5px; color: var(--muted); }
+.abstract { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 18px; font-size: calc(13.5px * var(--s, 1)); color: var(--muted); }
 .shimmer { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); font-weight: 500; font-size: 13px; }
 .shimmer::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
 
@@ -158,5 +159,10 @@ h1 { font: 600 28px/1.15 var(--font-display); margin: 0; text-wrap: balance; }
 .nav button[aria-current="page"] { color: var(--accent); font-weight: 600; }
 
 @media (min-width: 481px) { #app { box-shadow: 0 0 0 1px var(--line), 0 20px 60px rgba(19,26,38,.12); } }
-@media (max-height: 640px) { .hook { font-size: 19px; } .fig { height: 60px; } }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; scroll-behavior: auto !important; } }
+
+/* Size fitting: app.js sets --s (text scale) and --fig (figure height) per card so the six rows fit any screen. */
+.card-inner.no-fig .fig { display: none; }
+@media (max-width: 350px) { .card { padding: 0 8px 8px; } .card-head, .six, .abstract { padding-left: 14px; padding-right: 14px; } .fig { margin: 0 14px; } .meta { padding-left: 14px; padding-right: 14px; } .actions { grid-template-columns: repeat(3, 40px) 1fr; gap: 6px; padding-left: 10px; padding-right: 10px; } .act { width: 40px; height: 40px; } .read { height: 40px; } .open-hint { inset: 0 8px 8px; } }
+.six.scrolls { -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); mask-image: linear-gradient(#000 calc(100% - 28px), transparent); padding-bottom: 24px; }
+@media (max-height: 700px) { .banner { padding: 5px 10px; font-size: 12px; margin-bottom: 6px; } .topbar { padding: 6px 16px 6px; } .ai-note { display: none; } .actions { padding-top: 6px; padding-bottom: 8px; } }
