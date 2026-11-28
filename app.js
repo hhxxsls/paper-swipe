@@ -56,9 +56,13 @@ const T = {
     'feed.none': 'No papers found for these interests. Try broader terms.', 'feed.err': 'Something went wrong: ', 'feed.retry': 'Try again', 'feed.settings': 'Open settings',
     'feed.more': 'Finding more papers…', 'feed.end': 'You have seen everything for now. Change your interests or come back later.',
     'card.writing': 'Writing the summary…', 'card.failed': 'Could not summarize this paper: ', 'card.retry': 'Retry',
-    'card.read': 'Read the paper', 'card.like': 'Like', 'card.save': 'Save', 'card.hide': 'Not interested', 'card.swipe': 'Open paper',
+    'card.read': 'Read the paper', 'card.like': 'Like', 'card.save': 'Save', 'card.hide': 'Not interested', 'card.swipe': 'Open paper', 'card.swipeChat': 'Ask AI',
     'card.ai': 'AI-generated summary. The paper is the authority.', 'card.cites': 'citations', 'card.preprint': 'Preprint', 'card.oa': 'Open access', 'card.demo': 'Demo',
-    'card.figure': 'Figure from the paper', 'card.all': 'any field',
+    'card.figure': 'Figure from the paper', 'card.all': 'any field', 'card.chat': 'Ask AI about this paper',
+    'chat.ph': 'Ask about this paper…', 'chat.send': 'Send', 'chat.back': 'Back to the card', 'chat.thinking': 'Thinking…',
+    'chat.needKey': 'Add your AI key in Settings to ask questions about a paper.', 'chat.err': 'Could not get an answer: ',
+    'chat.full': 'Answers use the open-access full text of this paper.', 'chat.abs': 'Only the abstract is openly available, so answers are limited to it.',
+    'chat.q1': 'Explain the method in simple terms', 'chat.q2': 'What are the main limitations?', 'chat.q3': 'What data did they use, and from where?',
     'row.background': 'Background', 'row.question': 'Question', 'row.methods': 'Methods', 'row.data': 'Data', 'row.results': 'Results', 'row.discussion': 'Discussion'
   },
   zh: {
@@ -82,9 +86,13 @@ const T = {
     'feed.none': '没有找到相关论文，试试更宽泛的关键词。', 'feed.err': '出错了：', 'feed.retry': '重试', 'feed.settings': '打开设置',
     'feed.more': '正在找更多论文…', 'feed.end': '暂时都看完了。可以修改兴趣，或者过段时间再来。',
     'card.writing': '正在生成总结…', 'card.failed': '这篇论文总结失败：', 'card.retry': '重试',
-    'card.read': '阅读原文', 'card.like': '喜欢', 'card.save': '收藏', 'card.hide': '不感兴趣', 'card.swipe': '打开原文',
+    'card.read': '阅读原文', 'card.like': '喜欢', 'card.save': '收藏', 'card.hide': '不感兴趣', 'card.swipe': '打开原文', 'card.swipeChat': '问 AI',
     'card.ai': 'AI 生成，以原文为准。', 'card.cites': '次引用', 'card.preprint': '预印本', 'card.oa': '开放获取', 'card.demo': '示例',
-    'card.figure': '论文原图', 'card.all': '全部领域',
+    'card.figure': '论文原图', 'card.all': '全部领域', 'card.chat': '就这篇论文问 AI',
+    'chat.ph': '问问这篇论文的细节…', 'chat.send': '发送', 'chat.back': '返回卡片', 'chat.thinking': '思考中…',
+    'chat.needKey': '请先在设置里填入 AI Key，才能就论文提问。', 'chat.err': '没能得到回答：',
+    'chat.full': '回答基于这篇论文的开放获取全文。', 'chat.abs': '这篇论文只有摘要是公开的，回答仅限于摘要内容。',
+    'chat.q1': '用简单的话解释一下方法', 'chat.q2': '这项研究的主要局限是什么？', 'chat.q3': '用了哪些数据，来自哪里？',
     'row.background': '背景', 'row.question': '问题', 'row.methods': '方法', 'row.data': '数据', 'row.results': '结果', 'row.discussion': '讨论'
   }
 };
@@ -125,7 +133,8 @@ async function fetchJSON(url, opts) {
 
 // ---------- AI providers ----------
 function currentModel() { return settings.model || PROVIDERS[settings.provider].model; }
-async function callAI(system, user) {
+async function callAI(system, user, plain) {
+  const msgs = Array.isArray(user) ? user : [{ role: 'user', content: user }];
   const key = settings.key.trim();
   const model = currentModel();
   if (!key) throw new Error('No API key');
@@ -134,7 +143,7 @@ async function callAI(system, user) {
     const r = await fetchJSON('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model, max_tokens: 2000, system, messages: [{ role: 'user', content: user }] })
+      body: JSON.stringify({ model, max_tokens: 2000, system, messages: msgs })
     });
     return (r.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
   }
@@ -142,7 +151,7 @@ async function callAI(system, user) {
     const r = await fetchJSON('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { responseMimeType: 'application/json' } })
+      body: JSON.stringify(Object.assign({ systemInstruction: { parts: [{ text: system }] }, contents: msgs.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })) }, plain ? {} : { generationConfig: { responseMimeType: 'application/json' } }))
     });
     const c = r.candidates && r.candidates[0];
     return c && c.content && c.content.parts ? c.content.parts.map(p => p.text || '').join('') : '';
@@ -152,7 +161,7 @@ async function callAI(system, user) {
   const r = await fetchJSON(base + '/chat/completions', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
-    body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })
+    body: JSON.stringify({ model, messages: [{ role: 'system', content: system }].concat(msgs) })
   });
   return r.choices && r.choices[0] && r.choices[0].message ? r.choices[0].message.content || '' : '';
 }
@@ -399,26 +408,43 @@ function patternFigures(p) {
   if (m && PLOS[m[1].toLowerCase()]) out.push('https://journals.plos.org/' + PLOS[m[1].toLowerCase()] + '/article/figure/image?size=medium&id=' + doi + '.g001');
   return out;
 }
+const epmcCache = new Map();
+function epmcDoc(p) {                       // parsed open-access full text from Europe PMC, or null
+  if (epmcCache.has(p.id)) return epmcCache.get(p.id);
+  const job = (async () => {
+    try {
+      let pmc = p.pmcid;
+      const doi = doiOf(p);
+      if (!pmc && doi) {
+        const j = await fetchJSON('https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=' + encodeURIComponent('DOI:"' + doi + '" AND OPEN_ACCESS:Y') + '&format=json&resultType=lite&pageSize=1');
+        const r = j.resultList && j.resultList.result && j.resultList.result[0];
+        pmc = r && r.pmcid;
+      }
+      if (!pmc) return null;
+      const res = await fetch('https://www.ebi.ac.uk/europepmc/webservices/rest/' + encodeURIComponent(pmc) + '/fullTextXML');
+      if (!res.ok) return null;
+      const doc = new DOMParser().parseFromString(await res.text(), 'application/xml');
+      return doc.querySelector('parsererror') ? null : { pmc, doc };
+    } catch (e) { return null; }
+  })();
+  epmcCache.set(p.id, job);
+  return job;
+}
 async function epmcFigures(p) {
-  try {
-    let pmc = p.pmcid;
-    const doi = doiOf(p);
-    if (!pmc && doi) {
-      const j = await fetchJSON('https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=' + encodeURIComponent('DOI:"' + doi + '" AND OPEN_ACCESS:Y') + '&format=json&resultType=lite&pageSize=1');
-      const r = j.resultList && j.resultList.result && j.resultList.result[0];
-      pmc = r && r.pmcid;
-    }
-    if (!pmc) return [];
-    const res = await fetch('https://www.ebi.ac.uk/europepmc/webservices/rest/' + encodeURIComponent(pmc) + '/fullTextXML');
-    if (!res.ok) return [];
-    const doc = new DOMParser().parseFromString(await res.text(), 'application/xml');
-    const g = doc.querySelector('fig graphic');
-    if (!g) return [];
-    const href = g.getAttribute('xlink:href') || g.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
-    if (!href || /[\/\\:]/.test(href)) return [];
-    const file = encodeURIComponent(href) + (/\.(jpe?g|png|gif)$/i.test(href) ? '' : '.jpg');
-    return ['https://europepmc.org/articles/' + pmc + '/bin/' + file, 'https://www.ncbi.nlm.nih.gov/pmc/articles/' + pmc + '/bin/' + file];
-  } catch (e) { return []; }
+  const r = await epmcDoc(p);
+  const g = r && r.doc.querySelector('fig graphic');
+  if (!g) return [];
+  const href = g.getAttribute('xlink:href') || g.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+  if (!href || /[\/\\:]/.test(href)) return [];
+  const file = encodeURIComponent(href) + (/\.(jpe?g|png|gif)$/i.test(href) ? '' : '.jpg');
+  return ['https://europepmc.org/articles/' + r.pmc + '/bin/' + file, 'https://www.ncbi.nlm.nih.gov/pmc/articles/' + r.pmc + '/bin/' + file];
+}
+async function fullText(p) {
+  const r = await epmcDoc(p);
+  const body = r && r.doc.querySelector('body');
+  if (!body) return '';
+  body.querySelectorAll('table-wrap, fig, ref-list, xref').forEach(n => n.remove());
+  return body.textContent.replace(/\s+/g, ' ').trim().slice(0, 24000);
 }
 
 // ---------- feedback ----------
@@ -439,6 +465,7 @@ function markSeen(id) {
 let currentView = '';
 function show(view) {
   currentView = view;
+  if (typeof closeChat === 'function' && chatItem) closeChat();
   ['interests', 'feed', 'library', 'settings'].forEach(v => { $('#view-' + v).hidden = v !== view; });
   $('#nav').hidden = view === 'interests' && !interests;
   document.querySelectorAll('#nav button').forEach(b => { if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
@@ -577,7 +604,8 @@ async function loadMore() {
 const ICON = {
   like: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>',
   save: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10a1 1 0 0 1 1 1V21l-6-4-6 4V4.5a1 1 0 0 1 1-1z"/></svg>',
-  hide: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M6 18 18 6"/></svg>'
+  hide: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M6 18 18 6"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-6.5L8 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/></svg>'
 };
 function textOf(v) {
   if (v && typeof v === 'object') return esc(v.en || '') + (v.zh ? '<span class="zh">' + esc(v.zh) + '</span>' : '');
@@ -618,13 +646,14 @@ function cardHTML(item) {
   const fig = '<figure class="fig"><div class="cover"><canvas data-seed="' + esc(p.id) + '" width="420" height="170"></canvas><span>' + esc(p.venue || '') + '</span><b>' + esc(year) + '</b></div>' +
     (item.figs && item.figs.length ? '<img src="' + esc(safeUrl(item.figs[0])) + '" data-n="0" alt="' + esc(t('card.figure')) + '" referrerpolicy="no-referrer">' : '') + '</figure>';
   const on = (map) => (map[p.id] ? 'true' : 'false');
-  return '<div class="open-hint" aria-hidden="true">' + esc(t('card.swipe')) + ' →</div><article class="card-inner">' +
+  return '<div class="open-hint" aria-hidden="true">' + esc(t('card.swipe')) + ' →</div><div class="open-hint chat-hint" aria-hidden="true">← ' + esc(t('card.swipeChat')) + '</div><article class="card-inner">' +
     '<div class="card-scroll"><header class="card-head">' + head + '</header>' + fig + body + '</div>' +
     '<div class="meta">' + metaHTML(p) + (item.state === 'ready' && c ? '<span class="ai-note">' + esc(t('card.ai')) + '</span>' : '') + '</div>' +
     '<div class="actions">' +
     '<button class="act like" type="button" data-act="like" aria-pressed="' + on(liked) + '" aria-label="' + esc(t('card.like')) + '" title="' + esc(t('card.like')) + '">' + ICON.like + '</button>' +
     '<button class="act save" type="button" data-act="save" aria-pressed="' + on(saved) + '" aria-label="' + esc(t('card.save')) + '" title="' + esc(t('card.save')) + '">' + ICON.save + '</button>' +
     '<button class="act" type="button" data-act="hide" aria-label="' + esc(t('card.hide')) + '" title="' + esc(t('card.hide')) + '">' + ICON.hide + '</button>' +
+    '<button class="act" type="button" data-act="chat" aria-label="' + esc(t('card.chat')) + '" title="' + esc(t('card.chat')) + '">' + ICON.chat + '</button>' +
     '<a class="read" data-act="read" href="' + esc(safeUrl(p.url)) + '" target="_blank" rel="noopener">' + esc(t('card.read')) + ' →</a>' +
     '</div></article>';
 }
@@ -664,22 +693,10 @@ function fitCard(el) {
   sc.classList.remove('scrolls');
   let guard = 0;
   while (over() && guard++ < 30) {
-    if (fig > (real ? 96 : 56)) fig -= 16;                    // 1. smaller figure
+    if (fig > (real ? 110 : 72)) fig -= 12;                   // 1. smaller figure (never removed)
     else if (s > 0.9) s -= 0.03;                              // 2. slightly smaller text
-    else if (!real && !inner.classList.contains('no-fig')) inner.classList.add('no-fig');   // 3. drop a placeholder cover
-    else if (s > 0.86) s -= 0.02;                             // 4. smallest readable text
-    else { sc.classList.add('scrolls'); break; }              // 5. let the whole card scroll
+    else { sc.classList.add('scrolls'); break; }              // 3. the card scrolls for the rest
     apply();
-  }
-  // If dropping the figure left room to spare, bring back a smaller one.
-  if (inner.classList.contains('no-fig') && !sc.classList.contains('scrolls')) {
-    const last = six.lastElementChild;
-    const spare = last ? sc.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom : 0;
-    if (spare > 64) {
-      fig = Math.min(spare - 14, 120);
-      inner.classList.remove('no-fig'); apply();
-      if (over()) { inner.classList.add('no-fig'); }
-    }
   }
 }
 function fitAll() { feedEl.querySelectorAll('.card').forEach(fitCard); }
@@ -776,6 +793,7 @@ feedEl.addEventListener('click', e => {
   if (act === 'like') toggle(liked, 'liked', item, a, 1);
   if (act === 'save') toggle(saved, 'saved', item, a, 1.5);
   if (act === 'read' && !item.p.demo) { learn(item.p, 1.5); item.judged = true; }
+  if (act === 'chat') openChat(item);
   if (act === 'retry-card') { item.state = 'idle'; refreshCard(i); ensureCard(i); }
   if (act === 'hide') {
     if (!item.p.demo) { learn(item.p, -2); if (item.p.venue) { venuePenalty[item.p.venue] = (venuePenalty[item.p.venue] || 0) + 1; store.set('venuePenalty', venuePenalty); } }
@@ -809,10 +827,11 @@ feedEl.addEventListener('touchstart', e => {
 feedEl.addEventListener('touchmove', e => {
   if (!drag) return;
   const dx = e.touches[0].clientX - drag.x, dy = e.touches[0].clientY - drag.y;
-  if (drag.locked == null && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) drag.locked = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
+  if (drag.locked == null && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) drag.locked = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y';
   if (drag.locked !== 'x') return;
-  drag.dx = Math.max(0, dx);
-  drag.inner.style.transform = 'translateX(' + Math.min(drag.dx * 0.7, 160) + 'px)';
+  drag.dx = dx;
+  drag.el.classList.toggle('to-chat', dx < 0);
+  drag.inner.style.transform = 'translateX(' + Math.max(-160, Math.min(dx * 0.7, 160)) + 'px)';
 }, { passive: true });
 function endDrag() {
   if (!drag) return;
@@ -821,6 +840,7 @@ function endDrag() {
   d.inner.style.transform = '';
   setTimeout(() => { d.inner.style.transition = ''; }, 220);
   if (d.locked === 'x' && d.dx > 90) openPaper(feed[Number(d.el.dataset.i)]);
+  if (d.locked === 'x' && d.dx < -90) openChat(feed[Number(d.el.dataset.i)]);
 }
 feedEl.addEventListener('touchend', endDrag);
 feedEl.addEventListener('touchcancel', () => { if (drag) { drag.dx = 0; endDrag(); } });
@@ -829,6 +849,80 @@ feedEl.addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' && cur.nextElementSibling) { e.preventDefault(); cur.nextElementSibling.scrollIntoView({ behavior: 'smooth' }); }
   if (e.key === 'ArrowUp' && cur.previousElementSibling) { e.preventDefault(); cur.previousElementSibling.scrollIntoView({ behavior: 'smooth' }); }
   if (e.key === 'ArrowRight') openPaper(feed[activeIndex]);
+  if (e.key === 'ArrowLeft') openChat(feed[activeIndex]);
+});
+
+// ---------- chat about one paper ----------
+const chatEl = document.createElement('section');
+chatEl.className = 'chat'; chatEl.hidden = true;
+chatEl.innerHTML = '<header class="chat-head"><button type="button" class="act" id="chat-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button><div><p class="chat-title"></p><p class="chat-note"></p></div></header>' +
+  '<div class="chat-log" id="chat-log"></div><div class="chat-sugg" id="chat-sugg"></div>' +
+  '<form class="chat-form" id="chat-form"><textarea id="chat-input" rows="1"></textarea><button class="btn primary" type="submit" id="chat-send"></button></form>';
+$('#app').appendChild(chatEl);
+let chatItem = null, chatBusy = false;
+function closeChat() { chatEl.hidden = true; chatItem = null; }
+$('#chat-back', chatEl).addEventListener('click', closeChat);
+function renderChat() {
+  const log = $('#chat-log', chatEl), msgs = chatItem.chat;
+  log.innerHTML = msgs.map(m => '<div class="msg ' + (m.role === 'user' ? 'me' : 'ai') + (m.err ? ' err' : '') + '">' + esc(m.content).replace(/\n/g, '<br>') + '</div>').join('') +
+    (chatBusy ? '<div class="msg ai"><span class="shimmer">' + esc(t('chat.thinking')) + '</span></div>' : '');
+  log.scrollTop = log.scrollHeight;
+  $('#chat-sugg', chatEl).hidden = msgs.length > 0 || !settings.key.trim();
+}
+async function openChat(item) {
+  if (!item) return;
+  chatItem = item;
+  if (!item.chat) item.chat = [];
+  if (!item.p.demo && !item.chatted) { item.chatted = true; item.judged = true; learn(item.p, 1); }
+  chatEl.hidden = false;
+  $('#chat-back', chatEl).setAttribute('aria-label', t('chat.back'));
+  $('.chat-title', chatEl).textContent = item.p.title;
+  $('.chat-note', chatEl).textContent = '';
+  $('#chat-input', chatEl).placeholder = t('chat.ph');
+  $('#chat-send', chatEl).textContent = t('chat.send');
+  $('#chat-sugg', chatEl).innerHTML = ['chat.q1', 'chat.q2', 'chat.q3'].map(k => '<button type="button" class="tag">' + esc(t(k)) + '</button>').join('');
+  const hasKey = !!settings.key.trim();
+  $('#chat-form', chatEl).hidden = !hasKey;
+  renderChat();
+  if (!hasKey) { $('#chat-log', chatEl).innerHTML = '<div class="msg ai">' + esc(t('chat.needKey')) + '</div><button class="btn" type="button" id="chat-settings">' + esc(t('feed.settings')) + '</button>'; return; }
+  if (item.text === undefined) item.text = await fullText(item.p);
+  if (chatItem === item) $('.chat-note', chatEl).textContent = t(item.text ? 'chat.full' : 'chat.abs');
+}
+async function sendChat(q) {
+  const item = chatItem;
+  q = String(q || '').trim();
+  if (!item || !q || chatBusy) return;
+  item.chat.push({ role: 'user', content: q });
+  chatBusy = true; renderChat();
+  try {
+    if (item.text === undefined) item.text = await fullText(item.p);
+    const c = cardFor(item);
+    const source = 'Title: ' + item.p.title + '\nVenue: ' + (item.p.venue || 'unknown') + ', ' + (item.p.date || '').slice(0, 4) +
+      (item.p.abstract ? '\nAbstract: ' + item.p.abstract : (c ? '\nSummary: ' + CARD_KEYS.map(k => plainOf(c[k])).join(' ') : '')) +
+      (item.text ? '\n\nFull text (may be truncated):\n' + item.text : '');
+    const system = 'You answer a researcher\'s questions about ONE paper, using only the paper text below. ' +
+      'If the text does not contain the answer, say so plainly and suggest opening the paper; never guess or use outside knowledge as if it came from the paper. ' +
+      (item.text ? '' : 'You only have the abstract, so say when a detail would need the full text. ') +
+      'Reply in the language of the question. Be concise: a short paragraph or a few short lines, plain text, no Markdown.\n\n' + source;
+    const answer = await callAI(system, item.chat.filter(m => !m.err).map(m => ({ role: m.role, content: m.content })), true);
+    item.chat.push({ role: 'assistant', content: (answer || '').trim() || '…' });
+  } catch (e) { item.chat.push({ role: 'assistant', content: t('chat.err') + (e.message || e), err: true }); }
+  chatBusy = false;
+  if (chatItem === item) renderChat();
+}
+$('#chat-form', chatEl).addEventListener('submit', e => { e.preventDefault(); const i = $('#chat-input', chatEl); const q = i.value; i.value = ''; sendChat(q); });
+$('#chat-input', chatEl).addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#chat-form', chatEl).requestSubmit(); } });
+chatEl.addEventListener('click', e => {
+  if (e.target.closest('#chat-settings')) { closeChat(); show('settings'); }
+  const s = e.target.closest('#chat-sugg .tag'); if (s) sendChat(s.textContent);
+});
+let chatSwipe = null;                       // swipe right on the chat to go back to the card
+chatEl.addEventListener('touchstart', e => { chatSwipe = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }, { passive: true });
+chatEl.addEventListener('touchend', e => {
+  if (!chatSwipe) return;
+  const dx = e.changedTouches[0].clientX - chatSwipe.x, dy = e.changedTouches[0].clientY - chatSwipe.y;
+  chatSwipe = null;
+  if (dx > 90 && Math.abs(dy) < 50) closeChat();
 });
 
 // ---------- library ----------
