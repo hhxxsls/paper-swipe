@@ -56,7 +56,7 @@ const T = {
     'feed.none': 'No papers found for these interests. Try broader terms.', 'feed.err': 'Something went wrong: ', 'feed.retry': 'Try again', 'feed.settings': 'Open settings',
     'feed.more': 'Finding more papers…', 'feed.end': 'You have seen everything for now. Change your interests or come back later.',
     'card.writing': 'Writing the summary…', 'card.failed': 'Could not summarize this paper: ', 'card.retry': 'Retry',
-    'card.read': 'Read the paper', 'card.like': 'Like', 'card.save': 'Save', 'card.hide': 'Not interested', 'card.swipe': 'Open paper', 'card.swipeChat': 'Ask AI',
+    'card.read': 'Read paper', 'card.like': 'Like', 'card.save': 'Save', 'card.hide': 'Not interested', 'card.swipe': 'Open paper', 'card.swipeChat': 'Ask AI',
     'card.ai': 'AI-generated summary. The paper is the authority.', 'card.cites': 'citations', 'card.preprint': 'Preprint', 'card.oa': 'Open access', 'card.demo': 'Demo',
     'card.figure': 'Figure from the paper', 'card.all': 'any field', 'card.chat': 'Ask AI about this paper',
     'chat.ph': 'Ask about this paper…', 'chat.send': 'Send', 'chat.back': 'Back to the card', 'chat.thinking': 'Thinking…',
