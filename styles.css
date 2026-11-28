@@ -193,3 +193,7 @@ h1 { font: 600 28px/1.15 var(--font-display); margin: 0; text-wrap: balance; }
 .chat-form { display: flex; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--line); background: var(--surface); align-items: flex-end; }
 .chat-form textarea { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 16px; resize: none; max-height: 120px; background: var(--paper); }
 .chat-form .btn { flex: none; padding: 10px 16px; }
+
+.tips { margin: 0 12px 8px; padding: 9px 12px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 12.5px; line-height: 1.35; display: flex; gap: 10px; align-items: center; }
+.tips span { flex: 1; }
+.tips button { flex: none; border: 1px solid rgba(255,255,255,.4); background: none; color: #fff; border-radius: 8px; padding: 5px 10px; font-size: 12.5px; }

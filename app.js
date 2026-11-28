@@ -59,6 +59,7 @@ const T = {
     'card.read': 'Read paper', 'card.like': 'Like', 'card.save': 'Save', 'card.hide': 'Not interested', 'card.swipe': 'Open paper', 'card.swipeChat': 'Ask AI',
     'card.ai': 'AI-generated summary. The paper is the authority.', 'card.cites': 'citations', 'card.preprint': 'Preprint', 'card.oa': 'Open access', 'card.demo': 'Demo',
     'card.figure': 'Figure from the paper', 'card.all': 'any field', 'card.chat': 'Ask AI about this paper',
+    'tips.text': 'Swipe up for the next paper. Swipe right to open it, left to ask AI. Double-tap to like.', 'tips.ok': 'Got it',
     'chat.ph': 'Ask about this paper…', 'chat.send': 'Send', 'chat.back': 'Back to the card', 'chat.thinking': 'Thinking…',
     'chat.needKey': 'Add your AI key in Settings to ask questions about a paper.', 'chat.err': 'Could not get an answer: ',
     'chat.full': 'Answers use the open-access full text of this paper.', 'chat.abs': 'Only the abstract is openly available, so answers are limited to it.',
@@ -89,6 +90,7 @@ const T = {
     'card.read': '阅读原文', 'card.like': '喜欢', 'card.save': '收藏', 'card.hide': '不感兴趣', 'card.swipe': '打开原文', 'card.swipeChat': '问 AI',
     'card.ai': 'AI 生成，以原文为准。', 'card.cites': '次引用', 'card.preprint': '预印本', 'card.oa': '开放获取', 'card.demo': '示例',
     'card.figure': '论文原图', 'card.all': '全部领域', 'card.chat': '就这篇论文问 AI',
+    'tips.text': '上滑看下一篇，右滑打开原文，左滑问 AI，双击喜欢。', 'tips.ok': '知道了',
     'chat.ph': '问问这篇论文的细节…', 'chat.send': '发送', 'chat.back': '返回卡片', 'chat.thinking': '思考中…',
     'chat.needKey': '请先在设置里填入 AI Key，才能就论文提问。', 'chat.err': '没能得到回答：',
     'chat.full': '回答基于这篇论文的开放获取全文。', 'chat.abs': '这篇论文只有摘要是公开的，回答仅限于摘要内容。',
@@ -271,9 +273,9 @@ async function crossref(q, bucket, page) {
       url: 'https://doi.org/' + r.DOI, type: 'article', bucket, src: 'Crossref' };
   });
 }
-async function retrieve(queries, page) {
+async function retrieve(queries, topPage, newPage) {
   const jobs = [];
-  const add = (fn, q, b) => jobs.push(fn(q, b, page).catch(e => { if (fn === openAlex) openAlexDown = true; return []; }));
+  const add = (fn, q, b) => jobs.push(fn(q, b, b === 'new' ? newPage : topPage).catch(e => { if (fn === openAlex) openAlexDown = true; return []; }));
   const plan = (fn) => { queries.forEach((q, i) => { add(fn, q, 'top'); add(fn, q, 'new'); if (i === 0) add(fn, q, 'classic'); }); };
   let found = [];
   if (!openAlexDown) { plan(openAlex); found = (await Promise.all(jobs)).flat(); }
@@ -506,7 +508,8 @@ $('#edit-interests').addEventListener('click', () => show('interests'));
 // ---------- feed ----------
 let feed = [];            // { p, card, state: 'idle'|'loading'|'ready'|'error', err, fig }
 let pool = [];
-let page = 1;
+let newPage = 1;          // newest papers: start from page 1 every session
+let lastRaw = 0;          // how many papers the last database round returned
 let feedDirty = true;
 let demoMode = false;
 let loadingMore = false;
@@ -520,7 +523,7 @@ const statusEl = $('#feed-status');
 function setStatus(html) {
   statusEl.hidden = !html; feedEl.hidden = !!html;
   statusEl.innerHTML = html || '';
-  if (!html) fitSoon();
+  if (!html) { fitSoon(); showTips(); }
 }
 const spinner = msg => '<div class="spinner"></div><p>' + esc(msg) + '</p>';
 function failStatus(e) {
@@ -537,7 +540,7 @@ statusEl.addEventListener('click', e => {
 async function startFeed() {
   feedDirty = false;
   const my = ++runId;
-  feed = []; pool = []; page = 1; exhausted = false; activeIndex = -1; openAlexDown = false;
+  feed = []; pool = []; newPage = 1; exhausted = false; activeIndex = -1; openAlexDown = false;
   feedEl.innerHTML = '';
   demoMode = !settings.key.trim();
   const banner = $('#banner');
@@ -557,20 +560,29 @@ async function startFeed() {
     setStatus(spinner(t('feed.search')));
     const got = await fillPool(plan, my);
     if (my !== runId) return;
-    if (!got) { setStatus('<p>' + esc(t('feed.none')) + '</p><button class="btn" type="button" data-act="retry-feed">' + esc(t('feed.retry')) + '</button>'); return; }
+    if (!got) { setStatus('<p>' + esc(t(seen.length ? 'feed.end' : 'feed.none')) + '</p><button class="btn" type="button" data-act="retry-feed">' + esc(t('feed.retry')) + '</button>'); return; }
     setStatus('');
     takeFromPool(10);
   } catch (e) { if (my === runId) failStatus(e); }
 }
 async function fillPool(plan, my) {
+  // The page reached for well-cited papers is remembered, so a returning reader gets fresh ones.
   const seed = new Set(plan.terms);
-  const skip = new Set(seen);
-  let cands = (await retrieve(plan.queries, page)).filter(p => !skip.has(p.id) && !feed.some(f => f.p.id === p.id));
-  page++;
-  if (!cands.length) return 0;
-  cands.forEach(p => scorePaper(p, seed));
-  if (my === runId && !feed.length) setStatus(spinner(t('feed.rank')));
-  const kept = await rerank(cands);
+  let kept = [];
+  for (let round = 0; round < 3 && !kept.length; round++) {
+    const skip = new Set(seen);
+    const raw = await retrieve(plan.queries, plan.page || 1, newPage);
+    lastRaw = raw.length;
+    plan.page = lastRaw ? (plan.page || 1) + 1 : 1;       // ran out: start over next time
+    newPage++;
+    store.set('plan', plan);
+    if (!lastRaw) break;
+    const cands = raw.filter(p => !skip.has(p.id) && !feed.some(f => f.p.id === p.id) && !pool.some(q => q.id === p.id));
+    if (!cands.length) continue;
+    cands.forEach(p => scorePaper(p, seed));
+    if (my === runId && !feed.length) setStatus(spinner(t('feed.rank')));
+    kept = await rerank(cands);
+  }
   pool = pool.concat(mixBuckets(kept));
   return kept.length;
 }
@@ -587,7 +599,7 @@ async function loadMore() {
   try {
     if (pool.length < 4) {
       const got = await fillPool(await planQueries(), my);
-      if (!got && !pool.length) exhausted = true;
+      if (!got && !pool.length && !lastRaw) exhausted = true;
     }
     if (my === runId) takeFromPool(8);
     if (my === runId && exhausted && !pool.length && !feedEl.querySelector('.end')) {
@@ -813,16 +825,20 @@ feedEl.addEventListener('click', e => {
   lightbox.querySelector('img').src = img.src;
   lightbox.hidden = false;
 });
-feedEl.addEventListener('dblclick', e => {
-  const cardEl = e.target.closest('.card'); if (!cardEl || e.target.closest('[data-act]')) return;
+function likeCard(cardEl) {
   const item = feed[Number(cardEl.dataset.i)], btn = cardEl.querySelector('[data-act="like"]');
   if (item && btn && !liked[item.p.id]) toggle(liked, 'liked', item, btn, 1);
+}
+feedEl.addEventListener('dblclick', e => {
+  const cardEl = e.target.closest('.card'); if (!cardEl || e.target.closest('[data-act], .fig img')) return;
+  likeCard(cardEl);
 });
+let lastTap = { el: null, t: 0 };
 // pull the card to the right to open the paper
 let drag = null;
 feedEl.addEventListener('touchstart', e => {
   const cardEl = e.target.closest('.card'); if (!cardEl || e.touches.length !== 1) return;
-  drag = { el: cardEl, inner: cardEl.querySelector('.card-inner'), x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: null };
+  drag = { el: cardEl, inner: cardEl.querySelector('.card-inner'), plain: !e.target.closest('[data-act], .fig img'), x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: null };
 }, { passive: true });
 feedEl.addEventListener('touchmove', e => {
   if (!drag) return;
@@ -839,6 +855,11 @@ function endDrag() {
   d.inner.style.transition = 'transform .2s ease';
   d.inner.style.transform = '';
   setTimeout(() => { d.inner.style.transition = ''; }, 220);
+  if (d.locked == null && d.plain) {                       // a tap: two quick ones on the same card = like
+    const now = Date.now();
+    if (lastTap.el === d.el && now - lastTap.t < 320) { likeCard(d.el); lastTap = { el: null, t: 0 }; }
+    else lastTap = { el: d.el, t: now };
+  }
   if (d.locked === 'x' && d.dx > 90) openPaper(feed[Number(d.el.dataset.i)]);
   if (d.locked === 'x' && d.dx < -90) openChat(feed[Number(d.el.dataset.i)]);
 }
@@ -924,6 +945,24 @@ chatEl.addEventListener('touchend', e => {
   chatSwipe = null;
   if (dx > 90 && Math.abs(dy) < 50) closeChat();
 });
+
+// keep the chat box above the on-screen keyboard
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const place = () => { chatEl.style.bottom = Math.max(0, window.innerHeight - vv.height - vv.offsetTop) + 'px'; const log = $('#chat-log', chatEl); log.scrollTop = log.scrollHeight; };
+  vv.addEventListener('resize', place); vv.addEventListener('scroll', place);
+}
+
+// one-time gesture tips
+const tipsEl = document.createElement('div');
+tipsEl.className = 'tips'; tipsEl.hidden = true;
+$('#view-feed').appendChild(tipsEl);
+function showTips() {
+  if (store.get('tips', false)) return;
+  tipsEl.innerHTML = '<span>' + esc(t('tips.text')) + '</span><button type="button">' + esc(t('tips.ok')) + '</button>';
+  tipsEl.hidden = false;
+}
+tipsEl.addEventListener('click', e => { if (e.target.closest('button')) { tipsEl.hidden = true; store.set('tips', true); fitSoon(); } });
 
 // ---------- library ----------
 let libTab = 'saved';
