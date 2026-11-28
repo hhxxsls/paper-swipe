@@ -651,7 +651,8 @@ function fitCard(el) {
   }
   // If dropping the figure left room to spare, bring back a smaller one.
   if (inner.classList.contains('no-fig') && !six.classList.contains('scrolls')) {
-    const spare = six.clientHeight - six.scrollHeight;
+    const last = six.lastElementChild;
+    const spare = last ? six.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom : 0;
     if (spare > 64) {
       fig = Math.min(spare - 14, 120);
       inner.classList.remove('no-fig'); apply();
