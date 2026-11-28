@@ -379,25 +379,46 @@ async function writeCard(p) {
   return clean;
 }
 
-// Main figure: only for open-access papers that Europe PMC holds in full text.
-async function findFigure(p) {
+// Main figure. An <img> needs a predictable public URL, so this works for open-access papers only:
+// (a) publishers whose figure URLs follow from the DOI, (b) full text held by Europe PMC.
+const PLOS = { pone: 'plosone', pbio: 'plosbiology', pcbi: 'ploscompbiol', pgen: 'plosgenetics', pmed: 'plosmedicine', ppat: 'plospathogens', pntd: 'plosntds', pclm: 'climate', pwat: 'water' };
+function doiOf(p) { return p.doi || ((/^https?:\/\/doi\.org\/(.+)$/i.exec(p.url || '') || [])[1] || ''); }
+function patternFigures(p) {
+  const doi = doiOf(p), out = [];
+  let m = /^10\.5194\/([a-z]+)-(\d+)-(\d+)-(\d{4})$/i.exec(doi);            // Copernicus journals (all open access)
+  if (m) {
+    const j = m[1].toLowerCase(), stem = 'https://' + j + '.copernicus.org/articles/' + m[2] + '/' + m[3] + '/' + m[4] + '/' + j + '-' + m[2] + '-' + m[3] + '-' + m[4];
+    out.push(stem + '-f01-web.png', stem + '-avatar-web.png');
+  }
+  m = /^10\.(?:1038|1007|1186)\/s(\d{5})-(\d{3})-(\d{4,5})-[0-9a-z]$/i.exec(doi);   // Springer Nature, BMC
+  if (m && (p.oa || /^10\.1186\//.test(doi))) {
+    const stem = 'https://media.springernature.com/lw685/springer-static/image/art%3A' + encodeURIComponent(doi) + '/MediaObjects/' + parseInt(m[1], 10) + '_' + (2000 + parseInt(m[2], 10)) + '_' + parseInt(m[3], 10) + '_Fig1_HTML';
+    out.push(stem + '.png', stem + '.jpg');
+  }
+  m = /^10\.1371\/journal\.([a-z]+)\.\d+$/i.exec(doi);                       // PLOS (all open access)
+  if (m && PLOS[m[1].toLowerCase()]) out.push('https://journals.plos.org/' + PLOS[m[1].toLowerCase()] + '/article/figure/image?size=medium&id=' + doi + '.g001');
+  return out;
+}
+async function epmcFigures(p) {
   try {
     let pmc = p.pmcid;
-    if (!pmc && p.oa && p.doi) {
-      const j = await fetchJSON('https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=' + encodeURIComponent('DOI:"' + p.doi + '" AND OPEN_ACCESS:Y') + '&format=json&resultType=lite&pageSize=1');
+    const doi = doiOf(p);
+    if (!pmc && doi) {
+      const j = await fetchJSON('https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=' + encodeURIComponent('DOI:"' + doi + '" AND OPEN_ACCESS:Y') + '&format=json&resultType=lite&pageSize=1');
       const r = j.resultList && j.resultList.result && j.resultList.result[0];
       pmc = r && r.pmcid;
     }
-    if (!pmc) return null;
+    if (!pmc) return [];
     const res = await fetch('https://www.ebi.ac.uk/europepmc/webservices/rest/' + encodeURIComponent(pmc) + '/fullTextXML');
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     const doc = new DOMParser().parseFromString(await res.text(), 'application/xml');
     const g = doc.querySelector('fig graphic');
-    if (!g) return null;
+    if (!g) return [];
     const href = g.getAttribute('xlink:href') || g.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
-    if (!href || /[\/\\:]/.test(href)) return null;
-    return 'https://europepmc.org/articles/' + encodeURIComponent(pmc) + '/bin/' + encodeURIComponent(href) + (/\.(jpe?g|png|gif)$/i.test(href) ? '' : '.jpg');
-  } catch (e) { return null; }
+    if (!href || /[\/\\:]/.test(href)) return [];
+    const file = encodeURIComponent(href) + (/\.(jpe?g|png|gif)$/i.test(href) ? '' : '.jpg');
+    return ['https://europepmc.org/articles/' + pmc + '/bin/' + file, 'https://www.ncbi.nlm.nih.gov/pmc/articles/' + pmc + '/bin/' + file];
+  } catch (e) { return []; }
 }
 
 // ---------- feedback ----------
@@ -497,7 +518,7 @@ async function startFeed() {
   if (demoMode) {
     banner.innerHTML = esc(t('feed.demo')) + '<button type="button" id="banner-go">' + esc(t('feed.demoLink')) + '</button>' + esc(t('feed.demoEnd'));
     $('#banner-go').addEventListener('click', () => show('settings'));
-    feed = window.PS_DEMO.map(d => ({ p: Object.assign({ demo: true, abstract: '' }, d.p), demoCard: d.card, state: 'ready' }));
+    feed = window.PS_DEMO.map(d => ({ p: Object.assign({ demo: true, abstract: '' }, d.p), demoCard: d.card, state: 'ready', figs: patternFigures(d.p) }));
     setStatus('');
     feed.forEach((_, i) => appendCard(i));
     return;
@@ -528,7 +549,7 @@ async function fillPool(plan, my) {
 }
 function takeFromPool(n) {
   const start = feed.length;
-  pool.splice(0, n).forEach(p => feed.push({ p, state: 'idle' }));
+  pool.splice(0, n).forEach(p => feed.push({ p, state: 'idle', figs: patternFigures(p) }));
   for (let i = start; i < feed.length; i++) appendCard(i);
   if (start === 0 && feed.length) ensureCards(0);
 }
@@ -595,10 +616,10 @@ function cardHTML(item) {
   }
   const year = p.date ? p.date.slice(0, 4) : '';
   const fig = '<figure class="fig"><div class="cover"><canvas data-seed="' + esc(p.id) + '" width="420" height="170"></canvas><span>' + esc(p.venue || '') + '</span><b>' + esc(year) + '</b></div>' +
-    (item.fig ? '<img src="' + esc(safeUrl(item.fig)) + '" alt="' + esc(t('card.figure')) + '" loading="lazy" referrerpolicy="no-referrer">' : '') + '</figure>';
+    (item.figs && item.figs.length ? '<img src="' + esc(safeUrl(item.figs[0])) + '" data-n="0" alt="' + esc(t('card.figure')) + '" referrerpolicy="no-referrer">' : '') + '</figure>';
   const on = (map) => (map[p.id] ? 'true' : 'false');
   return '<div class="open-hint" aria-hidden="true">' + esc(t('card.swipe')) + ' →</div><article class="card-inner">' +
-    '<header class="card-head">' + head + '</header>' + fig + body +
+    '<div class="card-scroll"><header class="card-head">' + head + '</header>' + fig + body + '</div>' +
     '<div class="meta">' + metaHTML(p) + (item.state === 'ready' && c ? '<span class="ai-note">' + esc(t('card.ai')) + '</span>' : '') + '</div>' +
     '<div class="actions">' +
     '<button class="act like" type="button" data-act="like" aria-pressed="' + on(liked) + '" aria-label="' + esc(t('card.like')) + '" title="' + esc(t('card.like')) + '">' + ICON.like + '</button>' +
@@ -629,7 +650,7 @@ function paintCover(root) {
 // Fit each card to the screen: start from a scale based on the card's size, then shrink text
 // and the figure step by step until the six rows no longer overflow.
 function fitCard(el) {
-  const inner = el.querySelector('.card-inner'), six = el.querySelector('.six');
+  const inner = el.querySelector('.card-inner'), six = el.querySelector('.six'), sc = el.querySelector('.card-scroll');
   if (!inner || !el.clientHeight) return;
   const h = el.clientHeight, w = el.clientWidth;
   let s = Math.max(0.86, Math.min(1.3, Math.min(h / 640, w / 372)));
@@ -638,21 +659,22 @@ function fitCard(el) {
   inner.classList.remove('no-fig');
   apply();
   if (!six) return;
-  const over = () => six.scrollHeight > six.clientHeight + 1;
-  six.classList.remove('scrolls');
+  const over = () => sc.scrollHeight > sc.clientHeight + 1;
+  const real = !!el.querySelector('.fig img.ok');           // a real figure is never dropped
+  sc.classList.remove('scrolls');
   let guard = 0;
   while (over() && guard++ < 30) {
-    if (fig > 56) fig -= 16;                                  // 1. smaller figure
+    if (fig > (real ? 96 : 56)) fig -= 16;                    // 1. smaller figure
     else if (s > 0.9) s -= 0.03;                              // 2. slightly smaller text
-    else if (!inner.classList.contains('no-fig')) inner.classList.add('no-fig');   // 3. drop the figure
+    else if (!real && !inner.classList.contains('no-fig')) inner.classList.add('no-fig');   // 3. drop a placeholder cover
     else if (s > 0.86) s -= 0.02;                             // 4. smallest readable text
-    else { six.classList.add('scrolls'); break; }             // 5. let the rows scroll
+    else { sc.classList.add('scrolls'); break; }              // 5. let the whole card scroll
     apply();
   }
   // If dropping the figure left room to spare, bring back a smaller one.
-  if (inner.classList.contains('no-fig') && !six.classList.contains('scrolls')) {
+  if (inner.classList.contains('no-fig') && !sc.classList.contains('scrolls')) {
     const last = six.lastElementChild;
-    const spare = last ? six.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom : 0;
+    const spare = last ? sc.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom : 0;
     if (spare > 64) {
       fig = Math.min(spare - 14, 120);
       inner.classList.remove('no-fig'); apply();
@@ -683,14 +705,29 @@ function refreshCard(i) {
 }
 function wireImage(el) {
   const img = el.querySelector('.fig img');
-  if (img) img.addEventListener('error', () => img.remove());
+  if (!img) return;
+  const item = feed[Number(el.dataset.i)];
+  const ok = () => { if (img.naturalWidth > 40) { img.classList.add('ok'); fitCard(el); } else bad(); };
+  const bad = () => {
+    const n = Number(img.dataset.n) + 1;
+    if (item && item.figs && n < item.figs.length) { img.dataset.n = n; img.src = safeUrl(item.figs[n]); }
+    else { if (item) item.figs = []; img.remove(); fitCard(el); }
+  };
+  img.addEventListener('load', ok);
+  img.addEventListener('error', bad);
+  if (img.complete && img.naturalWidth) ok();
 }
 async function ensureCard(i) {
   const item = feed[i];
   if (!item || item.state !== 'idle') return;
   item.state = 'loading';
   const my = runId;
-  findFigure(item.p).then(src => { if (src && my === runId) { item.fig = src; refreshCard(i); } });
+  epmcFigures(item.p).then(more => {
+    if (!more.length || my !== runId) return;
+    const had = item.figs && item.figs.length;
+    item.figs = (item.figs || []).concat(more);
+    if (!had) refreshCard(i);
+  });
   try { item.card = await writeCard(item.p); item.state = 'ready'; }
   catch (e) { item.state = 'error'; item.err = e.message || String(e); }
   if (my === runId) refreshCard(i);
@@ -747,6 +784,16 @@ feedEl.addEventListener('click', e => {
     if (next) { next.scrollIntoView({ behavior: 'smooth' }); setTimeout(() => { observer.unobserve(cardEl); cardEl.remove(); }, 450); }
     else { cardEl.style.opacity = '.4'; loadMore(); }
   }
+});
+const lightbox = document.createElement('div');
+lightbox.className = 'lightbox'; lightbox.hidden = true;
+lightbox.innerHTML = '<img alt="">';
+$('#app').appendChild(lightbox);
+lightbox.addEventListener('click', () => { lightbox.hidden = true; });
+feedEl.addEventListener('click', e => {
+  const img = e.target.closest('.fig img.ok'); if (!img) return;
+  lightbox.querySelector('img').src = img.src;
+  lightbox.hidden = false;
 });
 feedEl.addEventListener('dblclick', e => {
   const cardEl = e.target.closest('.card'); if (!cardEl || e.target.closest('[data-act]')) return;
