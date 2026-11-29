@@ -174,10 +174,12 @@ async function callAI(system, user, plain) {
   return r.choices && r.choices[0] && r.choices[0].message ? r.choices[0].message.content || '' : '';
 }
 function parseJSON(text) {
-  const s = String(text || '');
+  const s = String(text || '').replace(/```(?:json)?/gi, '');
   const a = s.indexOf('{'), b = s.lastIndexOf('}');
   if (a < 0 || b <= a) throw new Error('AI did not return JSON');
-  return JSON.parse(s.slice(a, b + 1));
+  const body = s.slice(a, b + 1);
+  try { return JSON.parse(body); }
+  catch (e) { return JSON.parse(body.replace(/,\s*([}\]])/g, '$1').replace(/[\u201c\u201d]/g, '"')); }
 }
 async function askJSON(system, user) {
   try { return parseJSON(await callAI(system, user)); }
@@ -356,19 +358,40 @@ function mixBuckets(list) {
 // ---------- step 5 and 6: write and verify cards ----------
 const ROWS = ['background', 'question', 'methods', 'data', 'results', 'discussion'];
 const CARD_KEYS = ['tldr', 'hook', ...ROWS];
+// Cards are requested as tagged lines, not JSON: quotes inside a sentence (common in Chinese
+// and in paper titles) break JSON, while <tag>text</tag> survives them.
+const BI = () => settings.card === 'bi';
+const cardTags = () => (BI() ? CARD_KEYS.flatMap(k => [k + '_en', k + '_zh']) : CARD_KEYS);
 function langRule() {
-  if (settings.card === 'zh') return 'Write every value in Simplified Chinese. Keep key technical terms in English in parentheses after the Chinese term. If the abstract does not state something, write exactly "摘要未提及".';
-  if (settings.card === 'bi') return 'Every value is an object {"en":"...","zh":"..."}: an English sentence, then a Simplified Chinese explanation of it that keeps key technical terms in English. If the abstract does not state something, use {"en":"Not stated in abstract","zh":"摘要未提及"}.';
-  return 'Write every value in English. If the abstract does not state something, write exactly "Not stated in abstract".';
+  if (settings.card === 'zh') return 'Write every line in Simplified Chinese. Keep key technical terms in English in parentheses after the Chinese term. If the abstract does not state something, write exactly: 摘要未提及';
+  if (BI()) return 'Tags ending in _en hold an English sentence. Tags ending in _zh hold a Simplified Chinese explanation of the same sentence that keeps key technical terms in English. If the abstract does not state something, write "Not stated in abstract" in the _en tag and "摘要未提及" in the _zh tag.';
+  return 'Write every line in English. If the abstract does not state something, write exactly: Not stated in abstract';
 }
-const CARD_SYSTEM = 'You write swipe-card summaries of research papers for busy researchers. Use ONLY the title and abstract provided. Never add numbers, claims, methods or datasets that are not in the abstract. Reply with JSON only.';
+const CARD_SYSTEM = 'You write swipe-card summaries of research papers for busy researchers. Use ONLY the title and abstract provided. Never add numbers, claims, methods or datasets that are not in the abstract. Reply with the requested tagged lines only: no JSON, no Markdown, no commentary.';
+function formatSpec() {
+  return 'Output format, one line per tag, in this order, and nothing else:\n' + cardTags().map(k => '<' + k + '>...</' + k + '>').join('\n');
+}
 function cardPrompt(p) {
   return 'Paper title: ' + p.title + '\nVenue: ' + (p.venue || 'unknown') + '\nAbstract: ' + p.abstract.slice(0, 4000) + '\n\n' +
-    'Return JSON with exactly these keys: ' + CARD_KEYS.join(', ') + '.\n' +
+    'Write these parts:\n' +
     '- tldr: one sentence, at most 25 words, saying who found what.\n' +
     '- hook: a catchy headline of at most 14 words that makes a researcher want to read on. It must stay accurate: no claim beyond the abstract, no exaggeration.\n' +
     '- background, question, methods, data, results, discussion: one sentence each, at most 30 words. "data" = the datasets, samples or study sites. "results" = the main finding with its key number if the abstract gives one. "discussion" = the implication or limitation the authors state.\n' +
-    langRule();
+    langRule() + '\n\n' + formatSpec();
+}
+function parseTagged(text) {
+  const src = String(text || '');
+  const grab = tag => {
+    let m = new RegExp('<' + tag + '>([\\s\\S]*?)</' + tag + '>', 'i').exec(src);
+    if (!m) m = new RegExp('<' + tag + '>([^<]*)', 'i').exec(src);          // closing tag forgotten
+    return m ? m[1].replace(/\s+/g, ' ').trim() : '';
+  };
+  const card = {};
+  for (const k of CARD_KEYS) card[k] = BI() ? { en: grab(k + '_en'), zh: grab(k + '_zh') } : grab(k);
+  return card;
+}
+function toTagged(card) {
+  return CARD_KEYS.map(k => (BI() ? '<' + k + '_en>' + (card[k].en || '') + '</' + k + '_en>\n<' + k + '_zh>' + (card[k].zh || '') + '</' + k + '_zh>' : '<' + k + '>' + card[k] + '</' + k + '>')).join('\n');
 }
 function validCard(c) {
   const ok = v => (typeof v === 'string' && v.trim()) || (v && typeof v === 'object' && (v.en || v.zh));
@@ -377,23 +400,22 @@ function validCard(c) {
 async function writeCard(p) {
   const k = p.id + '|' + settings.card;
   if (cardCache[k]) return cardCache[k];
-  let card = await askJSON(CARD_SYSTEM, cardPrompt(p));
-  if (!validCard(card)) throw new Error('Incomplete summary returned');
+  let card = parseTagged(await callAI(CARD_SYSTEM, cardPrompt(p), true));
+  if (!validCard(card)) card = parseTagged(await callAI(CARD_SYSTEM, cardPrompt(p) + '\n\nEvery tag must be present and filled.', true));
+  if (!validCard(card)) throw new Error('The AI returned an incomplete summary');
   if (settings.verify) {
     try {
-      const fixed = await askJSON(CARD_SYSTEM,
-        'Abstract: ' + p.abstract.slice(0, 4000) + '\n\nDraft card JSON: ' + JSON.stringify(card) + '\n\n' +
-        'Check every value against the abstract. Fix any number, claim, method or dataset the abstract does not support, and tone down a hook that overstates the finding. Keep the same keys, format and language. Return the corrected JSON (unchanged if everything is supported).');
+      const fixed = parseTagged(await callAI(CARD_SYSTEM,
+        'Abstract: ' + p.abstract.slice(0, 4000) + '\n\nDraft card:\n' + toTagged(card) + '\n\n' +
+        'Check every line against the abstract. Fix any number, claim, method or dataset the abstract does not support, and tone down a hook that overstates the finding. Keep the same tags and language. Return the corrected card (unchanged if everything is supported).\n\n' + formatSpec(), true));
       if (validCard(fixed)) card = fixed;
     } catch (e) { /* keep the draft */ }
   }
-  const clean = {};
-  CARD_KEYS.forEach(key => { clean[key] = card[key]; });
-  cardCache[k] = clean;
+  cardCache[k] = card;
   const keys = Object.keys(cardCache);
   if (keys.length > 150) keys.slice(0, keys.length - 150).forEach(x => delete cardCache[x]);
   store.set('cards', cardCache);
-  return clean;
+  return card;
 }
 
 // Main figure. An <img> needs a predictable public URL, so this works for open-access papers only:
