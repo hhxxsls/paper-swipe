@@ -23,7 +23,7 @@ const FIELDS = [
   ['Economics', '经济学'], ['Psychology', '心理学']
 ];
 
-const settings = Object.assign({ provider: 'anthropic', key: '', model: '', baseUrl: '', ui: 'en', card: 'en', oaKey: '', preprints: true, verify: true }, store.get('settings', {}));
+const settings = Object.assign({ provider: 'anthropic', key: '', model: '', baseUrl: '', ui: 'en', card: 'en', oaKey: '', preprints: true, verify: true, reader: true }, store.get('settings', {}));
 let interests = store.get('interests', null);            // { tags: [], text: '' }
 let profile = store.get('profile', {});                  // term -> weight, learned from feedback
 let venuePenalty = store.get('venuePenalty', {});
@@ -62,7 +62,10 @@ const T = {
     'tips.text': 'Swipe up for the next paper. Swipe right to open it, left to ask AI. Double-tap to like.', 'tips.ok': 'Got it',
     'chat.ph': 'Ask about this paper…', 'chat.send': 'Send', 'chat.back': 'Back to the card', 'chat.thinking': 'Thinking…',
     'chat.needKey': 'Add your AI key in Settings to ask questions about a paper.', 'chat.err': 'Could not get an answer: ',
-    'chat.full': 'Answers use the open-access full text of this paper.', 'chat.abs': 'Only the abstract is openly available, so answers are limited to it.',
+    'chat.full': 'Answering from the full text', 'chat.abs': 'Only the abstract was found. Add the PDF to ask about details.', 'chat.loading': 'Looking for the full text…',
+    'chat.pdf': 'Add PDF', 'chat.pdfSwap': 'Use another PDF', 'chat.pdfReading': 'Reading the PDF…', 'chat.pdfFail': 'Could not read this PDF: ', 'chat.pdfEmpty': 'no text found (it may be a scanned copy)',
+    'src.epmc': 'Europe PMC', 'src.oa': 'open-access copy', 'src.pdf': 'your PDF',
+    'set.reader': 'For AI chat, fetch open-access full text through the Jina Reader service (the paper\'s link is sent to r.jina.ai)',
     'chat.q1': 'Explain the method in simple terms', 'chat.q2': 'What are the main limitations?', 'chat.q3': 'What data did they use, and from where?',
     'row.background': 'Background', 'row.question': 'Question', 'row.methods': 'Methods', 'row.data': 'Data', 'row.results': 'Results', 'row.discussion': 'Discussion'
   },
@@ -93,7 +96,10 @@ const T = {
     'tips.text': '上滑看下一篇，右滑打开原文，左滑问 AI，双击喜欢。', 'tips.ok': '知道了',
     'chat.ph': '问问这篇论文的细节…', 'chat.send': '发送', 'chat.back': '返回卡片', 'chat.thinking': '思考中…',
     'chat.needKey': '请先在设置里填入 AI Key，才能就论文提问。', 'chat.err': '没能得到回答：',
-    'chat.full': '回答基于这篇论文的开放获取全文。', 'chat.abs': '这篇论文只有摘要是公开的，回答仅限于摘要内容。',
+    'chat.full': '正在依据全文回答', 'chat.abs': '只找到摘要。添加 PDF 后可以问细节。', 'chat.loading': '正在查找全文…',
+    'chat.pdf': '添加 PDF', 'chat.pdfSwap': '换一个 PDF', 'chat.pdfReading': '正在读取 PDF…', 'chat.pdfFail': '无法读取这个 PDF：', 'chat.pdfEmpty': '没有提取到文字（可能是扫描版）',
+    'src.epmc': 'Europe PMC', 'src.oa': '开放获取版本', 'src.pdf': '你添加的 PDF',
+    'set.reader': 'AI 对话时，通过 Jina Reader 服务获取开放获取全文（会把论文链接发送给 r.jina.ai）',
     'chat.q1': '用简单的话解释一下方法', 'chat.q2': '这项研究的主要局限是什么？', 'chat.q3': '用了哪些数据，来自哪里？',
     'row.background': '背景', 'row.question': '问题', 'row.methods': '方法', 'row.data': '数据', 'row.results': '结果', 'row.discussion': '讨论'
   }
@@ -234,7 +240,7 @@ async function openAlex(q, bucket, page) {
     const au = (w.authorships || []).map(a => a.author && a.author.display_name).filter(Boolean);
     return { id: doi ? doi.toLowerCase() : w.id, doi, title: stripTags(w.display_name), abstract: invertAbstract(w.abstract_inverted_index),
       date: w.publication_date || '', venue: (loc.source && loc.source.display_name) || '', authors: au.slice(0, 1), many: au.length > 1,
-      cites: w.cited_by_count || 0, pct, oa: !!(w.open_access && w.open_access.is_oa), url: doi ? 'https://doi.org/' + doi : (loc.landing_page_url || w.id),
+      cites: w.cited_by_count || 0, pct, oa: !!(w.open_access && w.open_access.is_oa), oaUrl: (w.open_access && w.open_access.oa_url) || '', url: doi ? 'https://doi.org/' + doi : (loc.landing_page_url || w.id),
       type: w.type || 'article', bucket, src: 'OpenAlex' };
   });
 }
@@ -441,12 +447,62 @@ async function epmcFigures(p) {
   const file = encodeURIComponent(href) + (/\.(jpe?g|png|gif)$/i.test(href) ? '' : '.jpg');
   return ['https://europepmc.org/articles/' + r.pmc + '/bin/' + file, 'https://www.ncbi.nlm.nih.gov/pmc/articles/' + r.pmc + '/bin/' + file];
 }
+// Full text for the chat, tried in order: Europe PMC XML, then an open-access copy read through
+// a reader service (plain fetch of publisher pages is blocked by browsers), then the reader's own PDF.
+const TEXT_LIMIT = 60000;
+async function oaLocation(p) {
+  if (typeof p.oaUrl === 'string') return p.oaUrl;
+  const doi = doiOf(p);
+  if (!doi) return '';
+  try {
+    const j = await fetchJSON('https://api.openalex.org/works/doi:' + encodeURIComponent(doi) + '?select=open_access' + (settings.oaKey.trim() ? '&api_key=' + encodeURIComponent(settings.oaKey.trim()) : ''));
+    return (p.oaUrl = (j.open_access && j.open_access.oa_url) || '');
+  } catch (e) { return ''; }
+}
+async function readerText(url) {
+  if (!/^https?:\/\//i.test(url)) return '';
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 45000);
+    const res = await fetch('https://r.jina.ai/' + url, { signal: ctl.signal });
+    clearTimeout(timer);
+    if (!res.ok) return '';
+    const text = (await res.text()).replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\]\([^)]*\)/g, ']').replace(/[ \t]+/g, ' ').trim();
+    // must look like an article body, not a landing page, cookie wall or captcha
+    const looksFull = text.length > 9000 && /\b(methods?|methodology|materials|results|discussion|conclusions?)\b/i.test(text);
+    return looksFull ? text : '';
+  } catch (e) { return ''; }
+}
 async function fullText(p) {
   const r = await epmcDoc(p);
   const body = r && r.doc.querySelector('body');
-  if (!body) return '';
-  body.querySelectorAll('table-wrap, fig, ref-list, xref').forEach(n => n.remove());
-  return body.textContent.replace(/\s+/g, ' ').trim().slice(0, 24000);
+  if (body) {
+    body.querySelectorAll('table-wrap, fig, ref-list, xref').forEach(n => n.remove());
+    const text = body.textContent.replace(/\s+/g, ' ').trim();
+    if (text.length > 3000) return { text: text.slice(0, TEXT_LIMIT), src: 'epmc' };
+  }
+  if (settings.reader) {
+    const url = await oaLocation(p);
+    const text = url ? await readerText(url) : '';
+    if (text) return { text: text.slice(0, TEXT_LIMIT), src: 'oa' };
+  }
+  return { text: '', src: '' };
+}
+let pdfLib = null;
+function loadPdfLib() {               // PDF.js 6.2 (Apache-2.0), shipped with the app in vendor/pdfjs
+  if (!pdfLib) pdfLib = import('./vendor/pdfjs/pdf.min.mjs').then(lib => { lib.GlobalWorkerOptions.workerSrc = './vendor/pdfjs/pdf.worker.min.mjs'; return lib; })
+    .catch(e => { pdfLib = null; throw new Error('could not load the PDF reader'); });
+  return pdfLib;
+}
+async function pdfText(file) {
+  const lib = await loadPdfLib();
+  const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+  let out = '';
+  for (let n = 1; n <= pdf.numPages && out.length < TEXT_LIMIT; n++) {
+    const tc = await (await pdf.getPage(n)).getTextContent();
+    out += tc.items.map(i => i.str).join(' ') + '\n';
+  }
+  return out.replace(/[ \t]+/g, ' ').trim().slice(0, TEXT_LIMIT);
 }
 
 // ---------- feedback ----------
@@ -876,7 +932,7 @@ feedEl.addEventListener('keydown', e => {
 // ---------- chat about one paper ----------
 const chatEl = document.createElement('section');
 chatEl.className = 'chat'; chatEl.hidden = true;
-chatEl.innerHTML = '<header class="chat-head"><button type="button" class="act" id="chat-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button><div><p class="chat-title"></p><p class="chat-note"></p></div></header>' +
+chatEl.innerHTML = '<header class="chat-head"><button type="button" class="act" id="chat-back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button><div><p class="chat-title"></p><p class="chat-note"><span id="chat-src"></span> <button type="button" id="chat-pdf" hidden></button></p></div><input type="file" id="chat-file" accept="application/pdf,.pdf" hidden></header>' +
   '<div class="chat-log" id="chat-log"></div><div class="chat-sugg" id="chat-sugg"></div>' +
   '<form class="chat-form" id="chat-form"><textarea id="chat-input" rows="1"></textarea><button class="btn primary" type="submit" id="chat-send"></button></form>';
 $('#app').appendChild(chatEl);
@@ -898,7 +954,7 @@ async function openChat(item) {
   chatEl.hidden = false;
   $('#chat-back', chatEl).setAttribute('aria-label', t('chat.back'));
   $('.chat-title', chatEl).textContent = item.p.title;
-  $('.chat-note', chatEl).textContent = '';
+  showSource(item);
   $('#chat-input', chatEl).placeholder = t('chat.ph');
   $('#chat-send', chatEl).textContent = t('chat.send');
   $('#chat-sugg', chatEl).innerHTML = ['chat.q1', 'chat.q2', 'chat.q3'].map(k => '<button type="button" class="tag">' + esc(t(k)) + '</button>').join('');
@@ -906,9 +962,33 @@ async function openChat(item) {
   $('#chat-form', chatEl).hidden = !hasKey;
   renderChat();
   if (!hasKey) { $('#chat-log', chatEl).innerHTML = '<div class="msg ai">' + esc(t('chat.needKey')) + '</div><button class="btn" type="button" id="chat-settings">' + esc(t('feed.settings')) + '</button>'; return; }
-  if (item.text === undefined) item.text = await fullText(item.p);
-  if (chatItem === item) $('.chat-note', chatEl).textContent = t(item.text ? 'chat.full' : 'chat.abs');
+  await loadText(item);
+  if (chatItem === item) showSource(item);
 }
+function loadText(item) {
+  if (!item.textJob) item.textJob = fullText(item.p).then(r => { if (item.textSrc !== 'pdf') { item.text = r.text; item.textSrc = r.src; } });
+  return item.textJob;
+}
+function showSource(item, msg) {
+  const src = $('#chat-src', chatEl), btn = $('#chat-pdf', chatEl);
+  const ready = item.text !== undefined;
+  src.textContent = msg || (!ready ? t('chat.loading') : item.text ? t('chat.full') + ' (' + t('src.' + item.textSrc) + ')' : t('chat.abs'));
+  btn.hidden = !settings.key.trim() || (!ready && !msg);
+  btn.textContent = t(item.text ? 'chat.pdfSwap' : 'chat.pdf');
+}
+$('#chat-pdf', chatEl).addEventListener('click', () => $('#chat-file', chatEl).click());
+$('#chat-file', chatEl).addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0], item = chatItem;
+  e.target.value = '';
+  if (!file || !item) return;
+  showSource(item, t('chat.pdfReading'));
+  try {
+    const text = await pdfText(file);
+    if (text.length < 500) throw new Error(t('chat.pdfEmpty'));
+    item.text = text; item.textSrc = 'pdf';
+    if (chatItem === item) showSource(item);
+  } catch (err) { if (chatItem === item) showSource(item, t('chat.pdfFail') + (err.message || err)); }
+});
 async function sendChat(q) {
   const item = chatItem;
   q = String(q || '').trim();
@@ -916,15 +996,17 @@ async function sendChat(q) {
   item.chat.push({ role: 'user', content: q });
   chatBusy = true; renderChat();
   try {
-    if (item.text === undefined) item.text = await fullText(item.p);
+    await loadText(item);
+    if (chatItem === item) showSource(item);
     const c = cardFor(item);
     const source = 'Title: ' + item.p.title + '\nVenue: ' + (item.p.venue || 'unknown') + ', ' + (item.p.date || '').slice(0, 4) +
       (item.p.abstract ? '\nAbstract: ' + item.p.abstract : (c ? '\nSummary: ' + CARD_KEYS.map(k => plainOf(c[k])).join(' ') : '')) +
       (item.text ? '\n\nFull text (may be truncated):\n' + item.text : '');
-    const system = 'You answer a researcher\'s questions about ONE paper, using only the paper text below. ' +
-      'If the text does not contain the answer, say so plainly and suggest opening the paper; never guess or use outside knowledge as if it came from the paper. ' +
-      (item.text ? '' : 'You only have the abstract, so say when a detail would need the full text. ') +
-      'Reply in the language of the question. Be concise: a short paragraph or a few short lines, plain text, no Markdown.\n\n' + source;
+    const system = 'You help a researcher understand ONE paper. The paper text is below. ' +
+      (item.text
+        ? 'You have the full text: answer from it with specifics (numbers, sample sizes, equations, datasets, section names). If the full text really does not contain the answer, say so in one sentence. '
+        : 'You only have the abstract. Answer everything the abstract supports. For details beyond it, do not refuse and do not apologize: give the relevant general background knowledge and mark it clearly as "general knowledge, not from this paper". Mention at most once in the conversation that adding the PDF with the button at the top lets you answer from the full text. ') +
+      'Never present a guess as something the paper says. Reply in the language of the question. Be concise: a short paragraph or a few short lines, plain text, no Markdown.\n\n' + source;
     const answer = await callAI(system, item.chat.filter(m => !m.err).map(m => ({ role: m.role, content: m.content })), true);
     item.chat.push({ role: 'assistant', content: (answer || '').trim() || '…' });
   } catch (e) { item.chat.push({ role: 'assistant', content: t('chat.err') + (e.message || e), err: true }); }
@@ -1020,6 +1102,7 @@ function renderSettings() {
   $('#set-card').value = settings.card;
   $('#set-preprints').checked = settings.preprints;
   $('#set-verify').checked = settings.verify;
+  $('#set-reader').checked = settings.reader;
   $('#set-oakey').value = settings.oaKey;
   $('#set-test-out').textContent = '';
 }
@@ -1039,6 +1122,7 @@ bind('#set-ui', 'ui', 'change', () => { applyI18n(); renderSettings(); dirty(); 
 bind('#set-card', 'card', 'change', dirty);
 bind('#set-preprints', 'preprints', 'change', dirty);
 bind('#set-verify', 'verify', 'change');
+bind('#set-reader', 'reader', 'change');
 bind('#set-oakey', 'oaKey', 'input', dirty);
 $('#set-interests').addEventListener('click', () => show('interests'));
 $('#set-test').addEventListener('click', async () => {
